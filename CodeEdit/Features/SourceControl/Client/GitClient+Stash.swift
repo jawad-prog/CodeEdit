@@ -10,22 +10,21 @@ import Foundation
 extension GitClient {
     /// Add uncommited changes to stash
     func stash(message: String?) async throws {
-        let command = message != nil ? "stash save --message=\"\(message ?? "")\"" : "stash"
-
-        _ = try await self.run(command)
+        if let message {
+            _ = try await self.run(["stash", "save", "--message", message])
+        } else {
+            _ = try await self.run(["stash"])
+        }
     }
 
     /// Pops the latest entry from stash onto HEAD
     func stashPop() async throws {
-        let command = "stash pop"
-
-        _ = try await self.run(command)
+        _ = try await self.run(["stash", "pop"])
     }
 
     /// Lists all of the entries in stash
     func stashList() async throws -> [GitStashEntry] {
-        let command = "stash list --date=local"
-        let output = try await run(command)
+        let output = try await run(["stash", "list", "--date=local"])
         let stashEntries = parseGitStashEntries(output)
 
         return stashEntries
@@ -34,15 +33,15 @@ extension GitClient {
     /// Apply stash
     func applyStashEntry(_ index: Int?) async throws {
         if let idx = index {
-            _ = try await run("stash apply stash@{\(idx)}")
+            _ = try await run(["stash", "apply", "stash@{\(idx)}"])
         } else {
-            _ = try await run("stash apply")
+            _ = try await run(["stash", "apply"])
         }
     }
 
     /// Delete stash
     func deleteStashEntry(_ index: Int) async throws {
-        _ = try await run("stash drop stash@{\(index)}")
+        _ = try await run(["stash", "drop", "stash@{\(index)}"])
     }
 }
 

@@ -13,7 +13,7 @@ struct SourceControlPullView: View {
 
     @EnvironmentObject var sourceControlManager: SourceControlManager
 
-    let gitConfig = GitConfigClient(shellClient: currentWorld.shellClient)
+    let gitConfig = GitConfigClient()
 
     @State var loading: Bool = false
 

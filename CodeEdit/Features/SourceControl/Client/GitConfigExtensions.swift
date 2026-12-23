@@ -35,6 +35,6 @@ extension String: GitConfigRepresentable {
     }
 
     public var asConfigValue: String {
-        "\"\(self)\""
+        self
     }
 }

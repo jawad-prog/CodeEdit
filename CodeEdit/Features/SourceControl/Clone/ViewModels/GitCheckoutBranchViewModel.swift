@@ -16,7 +16,7 @@ class GitCheckoutBranchViewModel: ObservableObject {
 
     init(repoPath: URL) {
         self.repoPath = repoPath
-        gitClient = .init(directoryURL: repoPath, shellClient: .live())
+        gitClient = .init(directoryURL: repoPath)
     }
 
     func loadBranches() async {

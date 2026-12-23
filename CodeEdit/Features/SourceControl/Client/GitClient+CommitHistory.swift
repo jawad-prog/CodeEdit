@@ -20,9 +20,24 @@ extension GitClient {
         fileLocalPath: String? = nil,
         showMergeCommits: Bool = false
     ) async throws -> [GitCommit] {
-        let branchString = branchName != nil ? "\"\(branchName ?? "")\"" : ""
-        let fileString = fileLocalPath != nil ? "\"\(fileLocalPath ?? "")\"" : ""
-        let countString = maxCount != nil ? "-n \(maxCount ?? 0)" : ""
+        var arguments = ["log"]
+        if !showMergeCommits {
+            arguments.append("--no-merges")
+        }
+        arguments += [
+            "-z",
+            "--pretty=%h¦%H¦%s¦%aN¦%ae¦%cn¦%ce¦%aD¦%b¦%D¦"
+        ]
+        if let maxCount {
+            arguments += ["-n", "\(maxCount)"]
+        }
+        if let branchName {
+            arguments.append(branchName)
+        }
+        arguments.append("--")
+        if let fileLocalPath {
+            arguments.append(fileLocalPath)
+        }
 
         let dateFormatter = DateFormatter()
 
@@ -30,13 +45,7 @@ extension GitClient {
         dateFormatter.locale = Locale(identifier: Locale.current.identifier)
         dateFormatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
 
-        let output = try await run(
-            """
-            log \(showMergeCommits ? "" : "--no-merges") -z \
-            --pretty=%h¦%H¦%s¦%aN¦%ae¦%cn¦%ce¦%aD¦%b¦%D¦ \
-            \(countString) \(branchString) -- \(fileString)
-            """.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
+        let output = try await run(arguments)
         let remoteURL = try await getRemoteURL()
 
         return output

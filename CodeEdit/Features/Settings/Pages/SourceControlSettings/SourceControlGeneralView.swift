@@ -11,8 +11,6 @@ struct SourceControlGeneralView: View {
     @AppSettings(\.sourceControl.general)
     var settings
 
-    let gitConfig = GitConfigClient(shellClient: currentWorld.shellClient)
-
     var body: some View {
         Group {
             Section("Source Control") {

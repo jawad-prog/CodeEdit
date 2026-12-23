@@ -35,7 +35,7 @@ extension GitClient {
     /// - Returns: A ``GitClient/Status`` struct with information about the changed files in the repository.
     /// - Throws: Can throw ``GitClient/GitClientError`` errors if it finds unexpected output.
     func getStatus() async throws -> Status {
-        let output = try await run("status -z --porcelain=2 -u")
+        let output = try await run(["status", "-z", "--porcelain=2", "-u"])
         return try parseStatusString(output)
     }
 
@@ -84,12 +84,12 @@ extension GitClient {
 
     /// Discard changes for file
     func discardChanges(for file: URL) async throws {
-        _ = try await run("restore '\(file.path(percentEncoded: false))'")
+        _ = try await run(["restore", "--", file.path(percentEncoded: false)])
     }
 
     /// Discard unstaged changes
     func discardAllChanges() async throws {
-        _ = try await run("restore .")
+        _ = try await run(["restore", "--", "."])
     }
 
     // MARK: - Parsing Helpers

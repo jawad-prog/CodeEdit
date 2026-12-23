@@ -10,7 +10,7 @@ import Foundation
 import OSLog
 
 class GitClient {
-    enum GitClientError: Error {
+    enum GitClientError: LocalizedError {
         case outputError(String)
         case notGitRepository
         case failedToDecodeURL
@@ -19,31 +19,68 @@ class GitClient {
         case statusParseEarlyEnd
         case invalidStatus(_ char: Character)
         case statusInvalidChangeType(_ type: Character)
+        // Process execution
+        case gitExecutableNotFound
+        case invalidWorkingDirectory(String)
+        case processLaunchFailed(String)
+        case commandFailed(exitCode: Int32, stderr: String, stdout: String)
 
         var description: String {
             switch self {
-            case .outputError(let string): string
-            case .notGitRepository: "Not a git repository"
-            case .failedToDecodeURL: "Failed to decode URL"
-            case .noRemoteConfigured: "No remote configured"
-            case .statusParseEarlyEnd: "Invalid status, found end of string too early"
-            case let .invalidStatus(char): "Invalid status received: \(char)"
-            case let .statusInvalidChangeType(char): "Status invalid change type: \(char)"
+            case .outputError(let string):
+                return string
+            case .notGitRepository:
+                return "Not a git repository"
+            case .failedToDecodeURL:
+                return "Failed to decode URL"
+            case .noRemoteConfigured:
+                return "No remote configured"
+            case .statusParseEarlyEnd:
+                return "Invalid status, found end of string too early"
+            case .invalidStatus(let char):
+                return "Invalid status received: \(char)"
+            case .statusInvalidChangeType(let char):
+                return "Status invalid change type: \(char)"
+            case .gitExecutableNotFound:
+                return "The git executable could not be found. Install Git or set " +
+                    "\(GitExecutableResolver.overrideEnvironmentKey)."
+            case .invalidWorkingDirectory(let path):
+                return "The Git working directory does not exist or is not a directory: \(path)"
+            case .processLaunchFailed(let message):
+                return "Failed to launch Git: \(message)"
+            case .commandFailed(let exitCode, let stderr, let stdout):
+                let detail = [stderr, stdout]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: "\n")
+                return "Git command failed with exit code \(exitCode)\(detail.isEmpty ? "" : ": \(detail)")"
             }
         }
+
+        var errorDescription: String? { description }
     }
 
     let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "GitClient")
 
     internal let directoryURL: URL
-    internal let shellClient: ShellClient
+    internal let runner: GitProcessRunner
 
     private let configClient: GitConfigClient
 
-    init(directoryURL: URL, shellClient: ShellClient) {
+    /// Whether a `git` executable can be resolved without launching a process.
+    static var isGitAvailable: Bool {
+        GitExecutableResolver.resolve() != nil
+    }
+
+    /// Creates a Git client for a repository or configuration directory.
+    /// - Parameters:
+    ///   - directoryURL: Working directory for all commands.
+    ///   - executableURL: Explicit Git executable. Pass `nil` to model a missing installation.
+    init(directoryURL: URL, executableURL: URL? = GitExecutableResolver.resolve()) {
         self.directoryURL = directoryURL
-        self.shellClient = shellClient
-        self.configClient = GitConfigClient(projectURL: directoryURL, shellClient: shellClient)
+        let runner = GitProcessRunner(directoryURL: directoryURL, executableURL: executableURL)
+        self.runner = runner
+        self.configClient = GitConfigClient(projectURL: directoryURL, runner: runner)
     }
 
     func getConfig<T: GitConfigRepresentable>(key: String) async throws -> T? {
@@ -54,31 +91,34 @@ class GitClient {
         await configClient.set(key: key, value: value, global: false)
     }
 
-    /// Runs a git command, it will prepend the command with `cd <directoryURL>;git`,
-    /// If you need to run "git checkout", pass "checkout" as the command parameter
-    internal func run(_ command: String) async throws -> String {
-        let output = try shellClient.run(generateCommand(command))
-        return try processCommonErrors(output)
-    }
+    /// Runs a Git command with arguments passed separately to the process.
+    /// - Parameter arguments: One element per Git argument. No shell interpretation is performed.
+    /// - Returns: stdout on success.
+    /// - Throws: ``GitClientError`` when the executable is missing, the directory is invalid, the
+    ///           process fails to launch, or Git exits unsuccessfully.
+    internal func run(_ arguments: [String]) async throws -> String {
+        let result = try await runner.run(arguments)
 
-    internal typealias LiveCommandStream = AsyncThrowingMapSequence<AsyncThrowingStream<String, Error>, String>
-
-    /// Runs a git command in same way as `run`, but returns a async stream of the output
-    internal func runLive(_ command: String) -> LiveCommandStream {
-        return runLive(customCommand: generateCommand(command))
-    }
-
-    /// Here you can run a custom command, this is needed for git clone
-    internal func runLive(customCommand: String) -> LiveCommandStream {
-        return shellClient
-            .runAsync(customCommand)
-            .map { output in
-                return try self.processCommonErrors(output)
+        guard result.isSuccess else {
+            if result.stderr.contains("not a git repository") {
+                throw GitClientError.notGitRepository
             }
+            if result.stderr.contains("No remote configured") {
+                throw GitClientError.noRemoteConfigured
+            }
+            throw result.failureError
+        }
+
+        return try processCommonErrors(result.stdout)
     }
 
-    private func generateCommand(_ command: String) -> String {
-        "cd \(directoryURL.relativePath.escapedDirectory());git \(command)"
+    internal typealias LiveCommandStream = AsyncThrowingStream<String, Error>
+
+    /// Runs a Git command and streams output lines from stdout and stderr.
+    /// - Parameter arguments: One element per Git argument.
+    /// - Returns: A line stream that fails on a nonzero exit status.
+    internal func runLive(_ arguments: [String]) -> LiveCommandStream {
+        return runner.stream(arguments)
     }
 
     private func processCommonErrors(_ output: String) throws -> String {

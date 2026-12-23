@@ -119,7 +119,7 @@ final class SourceControlManager: ObservableObject {
     ) {
         self.workspaceURL = workspaceURL
         self.editorManager = editorManager
-        gitClient = GitClient(directoryURL: workspaceURL, shellClient: currentWorld.shellClient)
+        gitClient = GitClient(directoryURL: workspaceURL)
     }
 
     /// Show alert for error

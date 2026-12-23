@@ -32,20 +32,9 @@ class GitCloneViewModel: ObservableObject {
         return false
     }
     /// Check if Git is installed
-    /// - Returns: True if Git is found by running "which git" command
+    /// - Returns: True if a Git executable can be resolved without launching a shell.
     func isGitInstalled() -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/which")
-        process.arguments = ["git"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        do {
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus == 0
-        } catch {
-            return false
-        }
+        GitClient.isGitAvailable
     }
 
     /// Check if clipboard contains git url
@@ -108,7 +97,7 @@ class GitCloneViewModel: ObservableObject {
             return
         }
 
-        gitClient = GitClient(directoryURL: localPath, shellClient: .live())
+        gitClient = GitClient(directoryURL: localPath)
 
         self.cloningTask = Task(priority: .background) {
             await processCloning(

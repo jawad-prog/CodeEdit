@@ -41,9 +41,9 @@ extension GitClient {
         remoteUrl: URL,
         localPath: URL
     ) -> AsyncThrowingMapSequence<LiveCommandStream, CloneProgress> {
-        let command = "clone \(remoteUrl.absoluteString) \(localPath.relativePath.escapedDirectory()) --progress"
-
-        return self.runLive(command)
+        return self.runLive(
+            ["clone", remoteUrl.absoluteString, localPath.path(percentEncoded: false), "--progress"]
+        )
             .map { line in
                 // Inspired by VS Code https://github.com/microsoft/vscode/blob/main/extensions/git/src/git.ts
                 // Parsing git clone output (for patterns look at cloneMatchTypes) and calculating total progress

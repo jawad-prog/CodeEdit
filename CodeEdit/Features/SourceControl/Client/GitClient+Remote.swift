@@ -12,8 +12,7 @@ extension GitClient {
     /// - Parameter name: Name for remote
     /// - Parameter location: URL string for remote location
     func getRemotes() async throws -> [GitRemote] {
-        let command = "remote -v"
-        let output = try await run(command)
+        let output = try await run(["remote", "-v"])
         let remotes = parseGitRemotes(from: output)
 
         return remotes
@@ -23,13 +22,13 @@ extension GitClient {
     /// - Parameter name: Name for remote
     /// - Parameter location: URL string for remote location
     func addRemote(name: String, location: String) async throws {
-        _ = try await run("remote add \(name) \(location)")
+        _ = try await run(["remote", "add", name, location])
     }
 
     /// Remove remote from local git
     /// - Parameter name: Name for remote to remove
     func removeRemote(name: String) async throws {
-        _ = try await run("remote rm \(name)")
+        _ = try await run(["remote", "rm", name])
     }
 
     /// Get the URL of the remote
@@ -40,7 +39,7 @@ extension GitClient {
     /// - Throws: `GitClientError.outputError` if the underlying git command fails unexpectedly
     func getRemoteURL() async throws -> URL? {
         do {
-            let remote = try await run("ls-remote --get-url")
+            let remote = try await run(["ls-remote", "--get-url"])
             return URL(string: remote.trimmingCharacters(in: .whitespacesAndNewlines))
         } catch GitClientError.noRemoteConfigured {
             return nil

@@ -12,14 +12,18 @@ extension GitClient {
     /// - Parameter remote: If passed, fetches branches for the specified remote
     /// - Returns: Array of branches
     func getBranches(remote: String? = nil) async throws -> [GitBranch] {
-        var command = "branch --format \"%(refname:short)|%(refname)|%(upstream:short) %(upstream:track)\""
+        var arguments = [
+            "branch",
+            "--format",
+            "%(refname:short)|%(refname)|%(upstream:short) %(upstream:track)"
+        ]
         if remote != nil {
-            command += " -r"
+            arguments.append("-r")
         } else {
-            command += " -a"
+            arguments.append("-a")
         }
 
-        return try await run(command)
+        return try await run(arguments)
             .components(separatedBy: "\n")
             .filter { $0 != "" && !$0.contains("HEAD") && (remote == nil || $0.starts(with: "\(remote ?? "")/")) }
             .compactMap { line in
@@ -45,9 +49,15 @@ extension GitClient {
 
     /// Get current branch
     func getCurrentBranch() async throws -> GitBranch? {
-        let branchName = try await run("branch --show-current").trimmingCharacters(in: .whitespacesAndNewlines)
+        let branchName = try await run(["branch", "--show-current"])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let output = try await run(
-            "for-each-ref --format=\"%(refname)|%(upstream:short) %(upstream:track)\" refs/heads/\(branchName)"
+            [
+                "for-each-ref",
+                "--format",
+                "%(refname)|%(upstream:short) %(upstream:track)",
+                "refs/heads/\(branchName)"
+            ]
         )
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -75,20 +85,20 @@ extension GitClient {
             return
         }
 
-        _ = try await run("branch -d \(branch.name)")
+        _ = try await run(["branch", "-d", branch.name])
     }
 
     /// Rename branch
     /// - Parameter from: Name of the branch to rename
     /// - Parameter to: New name for branch
     func renameBranch(oldName: String, newName: String) async throws {
-        _ = try await run("branch -m \(oldName) \(newName)")
+        _ = try await run(["branch", "-m", oldName, newName])
     }
 
     /// Checkout branch
     /// - Parameter branch: Branch to checkout
     func checkoutBranch(_ branch: GitBranch, forceLocal: Bool = false, newName: String? = nil) async throws {
-        var command = "checkout "
+        var arguments = ["checkout"]
 
         let targetName = newName ?? branch.name
 
@@ -96,16 +106,13 @@ extension GitClient {
             let sourceBranch = branch.isRemote
                 ? branch.longName.replacingOccurrences(of: "refs/remotes/", with: "")
                 : branch.name
-            command += "-b \(targetName) \(sourceBranch)"
+            arguments += ["-b", targetName, sourceBranch]
         } else {
-            command += targetName
+            arguments.append(targetName)
         }
 
         do {
-            let output = try await run(command)
-            if !output.contains("Switched to branch") && !output.contains("Switched to a new branch") {
-                throw GitClientError.outputError(output)
-            }
+            _ = try await run(arguments)
         } catch {
             // If branch is remote and command failed because branch already exists
             // try to switch to local branch
@@ -115,6 +122,7 @@ extension GitClient {
                 try await checkoutBranch(branch, forceLocal: true)
             } else {
                 logger.error("Failed to checkout branch: \(error)")
+                throw error
             }
         }
     }

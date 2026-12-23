@@ -11,7 +11,7 @@ struct SourceControlGitView: View {
     @AppSettings(\.sourceControl.git)
     var git
 
-    let gitConfig = GitConfigClient(shellClient: currentWorld.shellClient)
+    let gitConfig = GitConfigClient()
 
     @State private var authorName: String = ""
     @State private var authorEmail: String = ""

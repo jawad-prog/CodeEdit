@@ -15,7 +15,7 @@ extension GitClient {
     /// - Returns: True, if git finds a valid repository.
     func validate() async -> Bool {
         do {
-            let output = try await run("rev-parse --is-inside-work-tree")
+            let output = try await run(["rev-parse", "--is-inside-work-tree"])
             return output.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
         } catch {
             return false

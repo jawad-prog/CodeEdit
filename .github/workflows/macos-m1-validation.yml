@@ -1,0 +1,148 @@
+name: macOS M1 Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "Git revision to validate (SHA or ref). Empty uses the dispatched revision."
+        required: false
+        type: string
+      xcode_version:
+        description: "Optional Xcode version to select (for example 26.6). Empty uses the runner default."
+        required: false
+        type: string
+      run_ui_tests:
+        description: "Run CodeEditUITests. UI tests require a GUI-capable runner and can be flaky."
+        required: false
+        default: false
+        type: boolean
+  # The workflow file is not on the fork's default branch, so workflow_dispatch
+  # cannot start it. A push limited to the validation branch starts exactly one run.
+  push:
+    branches:
+      - m1-git-process-hardening
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-m1-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Build and test M1 Git hardening
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 1
+
+      - name: Report toolchain and revision
+        run: |
+          set -euo pipefail
+          sw_vers
+          echo "--- xcode-select"
+          xcode-select -p
+          echo "--- xcodebuild"
+          xcodebuild -version
+          echo "--- swift"
+          swift --version
+          echo "--- git"
+          git --version
+          echo "--- checked-out revision"
+          git rev-parse HEAD
+          echo "--- available Xcode installations"
+          find /Applications -maxdepth 1 -name 'Xcode*.app' -print
+          echo "--- Package.resolved digest"
+          shasum -a 256 "CodeEdit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+
+      - name: Select Xcode version
+        if: inputs.xcode_version != ''
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch "/Applications/Xcode_${{ inputs.xcode_version }}.app"
+          xcodebuild -version
+
+      - name: List project schemes and targets
+        run: |
+          set -euo pipefail
+          xcodebuild -list -project CodeEdit.xcodeproj
+
+      - name: Resolve pinned Swift packages
+        id: resolve
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project CodeEdit.xcodeproj \
+            -scheme CodeEdit | tee "$RUNNER_TEMP/resolve.log"
+
+      - name: Build application and test targets
+        id: build
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project CodeEdit.xcodeproj \
+            -scheme CodeEdit \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -skipPackagePluginValidation \
+            build-for-testing | tee "$RUNNER_TEMP/build.log"
+
+      - name: Run unit and integration tests
+        id: unit
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project CodeEdit.xcodeproj \
+            -scheme CodeEdit \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -skipPackagePluginValidation \
+            -testPlan CodeEditTestPlan \
+            -only-testing:CodeEditTests \
+            -resultBundlePath "$RUNNER_TEMP/UnitTests-${{ github.run_id }}-${{ github.run_attempt }}.xcresult" \
+            test-without-building | tee "$RUNNER_TEMP/unit-tests.log"
+
+      - name: Run UI tests
+        id: ui
+        if: inputs.run_ui_tests
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project CodeEdit.xcodeproj \
+            -scheme CodeEdit \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -skipPackagePluginValidation \
+            -testPlan CodeEditTestPlan \
+            -only-testing:CodeEditUITests \
+            -resultBundlePath "$RUNNER_TEMP/UITests-${{ github.run_id }}-${{ github.run_attempt }}.xcresult" \
+            test-without-building | tee "$RUNNER_TEMP/ui-tests.log"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/*.xcresult
+            ${{ runner.temp }}/DerivedData/Logs/Test
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summarize step outcomes
+        if: always()
+        run: |
+          echo "resolve: ${{ steps.resolve.outcome }}"
+          echo "build: ${{ steps.build.outcome }}"
+          echo "unit: ${{ steps.unit.outcome }}"
+          echo "ui: ${{ steps.ui.outcome }}"
